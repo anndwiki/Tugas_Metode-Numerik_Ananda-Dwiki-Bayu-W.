@@ -1,0 +1,249 @@
+import numpy as np
+import math
+import warnings
+warnings.filterwarnings("ignore")
+
+# Mengatur agar NumPy tidak mencetak notasi ilmiah pada array kecil
+np.set_printoptions(suppress=True, precision=8)
+
+# ====================================================================
+# A. DEFINISI SISTEM PERSAMAAN DAN FUNGSI ITERASI (NIMx=1)
+# ====================================================================
+
+def f1(x, y):
+    """Persamaan 1: x^2 + xy - 10 = 0"""
+    return x**2 + x*y - 10
+
+def f2(x, y):
+    """Persamaan 2: y + 3xy^2 - 57 = 0"""
+    return y + 3*x*y**2 - 57
+
+# Fungsi Iterasi Titik Tetap (IT) untuk NIMx=1 (g1A dan g2B)
+def g1A(x, y):
+    """g1A(x, y) = sqrt(10 - xy)"""
+    value = 10 - x*y
+    if value < 0 or math.isnan(value) or math.isinf(value):
+        return x
+    return math.sqrt(value)
+
+def g2B(x, y):
+    """g2B(x, y) = (57 - y) / (3xy)"""
+    if abs(x) < 1e-10 or abs(y) < 1e-10:
+        return y
+    denominator = 3*x*y
+    return (57 - y) / denominator
+
+# Turunan parsial (Jacobian) untuk Newton-Raphson
+def df1_dx(x, y): return 2*x + y
+def df1_dy(x, y): return x
+def df2_dx(x, y): return 3*y**2
+def df2_dy(x, y): return 1 + 6*x*y
+
+# ====================================================================
+# B. METODE 1: ITERASI TITIK TETAP (JACOBI) - g1A dan g2B
+# ====================================================================
+
+def jacobi_g1A_g2B(x0, y0, epsilon, max_iter=1000):
+    print("\n" + "="*70)
+    print("METODE ITERASI TITIK TETAP (JACOBI) - g1A dan g2B")
+    print("="*70)
+    
+    x, y = x0, y0
+    iterations = []
+    
+    print(f"{'Iter':<6} {'x':<15} {'y':<15} {'f1(x,y)':<15} {'f2(x,y)':<15} {'Error':<12}")
+    print("-"*85)
+    
+    for i in range(max_iter):
+        f1_val = f1(x, y)
+        f2_val = f2(x, y)
+        error = max(abs(f1_val), abs(f2_val))
+        
+        iterations.append({'iter': i, 'x': x, 'y': y, 'f1': f1_val, 'f2': f2_val, 'error': error})
+        print(f"{i:<6} {x:<15.8f} {y:<15.8f} {f1_val:<15.8e} {f2_val:<15.8e} {error:<12.8e}")
+        
+        if error < epsilon:
+            print(f"\nKonvergen pada iterasi {i}")
+            print(f"Solusi: x = {x:.10f}, y = {y:.10f}")
+            return x, y, iterations
+        
+        # Jacobi: gunakan nilai lama untuk menghitung nilai baru
+        x_new = g1A(x, y)
+        y_new = g2B(x, y)
+        
+        # Cegah overflow atau nilai kompleks
+        if (x_new is None or y_new is None or
+            math.isnan(x_new) or math.isnan(y_new) or
+            math.isinf(x_new) or math.isinf(y_new)):
+            print("\nTerjadi Divergensi (nilai tidak valid). Iterasi dihentikan.")
+            return x, y, iterations
+        
+        if abs(x_new) > 1e15 or abs(y_new) > 1e15:
+            print("\nTerjadi Divergensi (nilai terlalu besar). Iterasi dihentikan.")
+            return x, y, iterations
+
+        x, y = x_new, y_new
+    
+    print(f"\nTidak konvergen setelah {max_iter} iterasi. Error Akhir: {error:.8e}")
+    return x, y, iterations
+
+# ====================================================================
+# C. METODE 2: NEWTON-RAPHSON (IN)
+# ====================================================================
+
+def newton_raphson(x0, y0, epsilon, max_iter=100):
+    print("\n" + "="*70)
+    print("METODE NEWTON-RAPHSON (IN)")
+    print("="*70)
+    
+    x, y = x0, y0
+    iterations = []
+    
+    print(f"{'Iter':<6} {'x':<15} {'y':<15} {'f1(x,y)':<15} {'f2(x,y)':<15} {'Error':<12}")
+    print("-"*85)
+    
+    for i in range(max_iter):
+        f1_val = f1(x, y)
+        f2_val = f2(x, y)
+        error = max(abs(f1_val), abs(f2_val))
+        
+        iterations.append({'iter': i, 'x': x, 'y': y, 'f1': f1_val, 'f2': f2_val, 'error': error})
+        print(f"{i:<6} {x:<15.8f} {y:<15.8f} {f1_val:<15.8e} {f2_val:<15.8e} {error:<12.8e}")
+        
+        if error < epsilon:
+            print(f"\nKonvergen pada iterasi {i}")
+            print(f"Solusi: x = {x:.10f}, y = {y:.10f}")
+            return x, y, iterations
+        
+        # Hitung matriks Jacobian
+        J = np.array([[df1_dx(x, y), df1_dy(x, y)],
+                      [df2_dx(x, y), df2_dy(x, y)]])
+        F = np.array([f1_val, f2_val])
+        
+        try:
+            delta = np.linalg.solve(J, -F)
+        except np.linalg.LinAlgError:
+            print("\nError: Matriks Jacobian singular. Iterasi dihentikan.")
+            return x, y, iterations
+        
+        x += delta[0]
+        y += delta[1]
+    
+    print(f"\nTidak konvergen setelah {max_iter} iterasi")
+    return x, y, iterations
+
+# ====================================================================
+# D. METODE 3: SECANT (IS) - Aproksimasi Broyden
+# ====================================================================
+
+def secant_broyden(x0, y0, epsilon, max_iter=100, h=1e-6):
+    X_curr = np.array([x0, y0])
+    F_curr = np.array([f1(x0, y0), f2(x0, y0)])
+    iterations = []
+    
+    # Inisialisasi Jacobian dengan beda hingga
+    J_approx = np.array([
+        [(f1(x0+h, y0) - f1(x0, y0))/h, (f1(x0, y0+h) - f1(x0, y0))/h],
+        [(f2(x0+h, y0) - f2(x0, y0))/h, (f2(x0, y0+h) - f2(x0, y0))/h]
+    ])
+    
+    print("\n" + "="*70)
+    print("METODE SECANT (IS) - Aproksimasi Broyden")
+    print("="*70)
+    print(f"{'Iter':<6} {'x':<15} {'y':<15} {'f1(x,y)':<15} {'f2(x,y)':<15} {'Error':<12}")
+    print("-"*85)
+
+    for i in range(max_iter):
+        error = max(abs(F_curr))
+        iterations.append({'iter': i, 'x': X_curr[0], 'y': X_curr[1],
+                           'f1': F_curr[0], 'f2': F_curr[1], 'error': error})
+        print(f"{i:<6} {X_curr[0]:<15.8f} {X_curr[1]:<15.8f} {F_curr[0]:<15.8e} {F_curr[1]:<15.8e} {error:<12.8e}")
+
+        if error < epsilon:
+            print(f"\nKonvergen pada iterasi {i}")
+            print(f"Solusi: x = {X_curr[0]:.10f}, y = {X_curr[1]:.10f}")
+            return X_curr[0], X_curr[1], iterations
+
+        try:
+            s = np.linalg.solve(J_approx, -F_curr)
+        except np.linalg.LinAlgError:
+            print("\nError: Matriks aproksimasi singular. Iterasi dihentikan.")
+            return X_curr[0], X_curr[1], iterations
+            
+        X_next = X_curr + s
+        F_next = np.array([f1(X_next[0], X_next[1]), f2(X_next[0], X_next[1])])
+
+        delta_X = X_next - X_curr
+        delta_F = F_next - F_curr
+        denom = np.dot(delta_X.T, delta_X)
+        if denom != 0:
+            J_approx = J_approx + np.outer((delta_F - J_approx @ delta_X), delta_X) / denom
+        
+        X_curr, F_curr = X_next, F_next
+
+    print(f"\nTidak konvergen setelah {max_iter} iterasi")
+    return X_curr[0], X_curr[1], iterations
+
+# ====================================================================
+# E. ANALISIS KONVERGENSI DAN PROGRAM UTAMA
+# ====================================================================
+
+def analyze_convergence(iterations, method_name):
+    print(f"\n{'='*70}")
+    print(f"ANALISIS KONVERGENSI - {method_name}")
+    print(f"{'='*70}")
+    
+    if len(iterations) < 2:
+        print("Tidak cukup data untuk analisis")
+        return
+    
+    final_error = iterations[-1]['error']
+    status = "Konvergen" if final_error < 1.0 else "Divergen/Terhenti"
+    
+    print(f"Status: {status}")
+    print(f"Jumlah iterasi dicatat: {len(iterations)}")
+    print(f"Error awal: {iterations[0]['error']:.8e}")
+    print(f"Error akhir: {final_error:.8e}")
+    
+    if status == "Konvergen" and len(iterations) >= 3:
+        print("\nLaju Konvergensi (3 iterasi terakhir):")
+        start = max(0, len(iterations) - 4)
+        for i in range(start, len(iterations) - 1):
+            e_k = iterations[i]['error']
+            e_k1 = iterations[i+1]['error']
+            if e_k > 0:
+                ratio = e_k1 / e_k
+                print(f"  Rasio Error Iterasi {i} → {i+1}: {ratio:.6f}")
+
+def main():
+    print("="*70)
+    print("PENYELESAIAN SISTEM PERSAMAAN NON-LINEAR")
+    print("="*70)
+    print("\nSistem Persamaan:")
+    print("  f1(x,y) = x² + xy - 10 = 0")
+    print("  f2(x,y) = y + 3xy² - 57 = 0")
+    print("\nKonfigurasi NIMx = 1 → g1A dan g2B")
+    print("Tebakan awal: x0 = 1.5, y0 = 3.5\n")
+
+    x0, y0 = 1.5, 3.5
+    eps = 1e-6
+
+    x1, y1, iter1 = jacobi_g1A_g2B(x0, y0, eps)
+    x2, y2, iter2 = newton_raphson(x0, y0, eps)
+    x3, y3, iter3 = secant_broyden(x0, y0, eps)
+
+    analyze_convergence(iter1, "Jacobi g1A-g2B")
+    analyze_convergence(iter2, "Newton-Raphson")
+    analyze_convergence(iter3, "Secant (Broyden)")
+
+    print("\n" + "="*70)
+    print("RINGKASAN HASIL")
+    print("="*70)
+    print(f"{'Metode':<30} {'x':<15} {'y':<15} {'Iterasi':<10}")
+    print("-"*70)
+    print(f"{'Jacobi (g1A-g2B)':<30} {x1:<15.10f} {y1:<15.10f} {len(iter1):<10}")
+    print(f"{'Newton-Raphson':<30} {x2:<15.10f} {y2:<15.10f} {len(iter2):<10}")
+    print(f"{'Secant (Broyden)':<30} {x3:<15.10f} {y3:<15.10f} {len(iter3):<10}")
+
+if __name__ == "__main__":
+    main()
